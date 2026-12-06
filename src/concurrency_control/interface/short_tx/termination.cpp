@@ -231,6 +231,8 @@ static Status wp_verify(Storage const st, epoch::epoch_t const commit_epoch) {
     return Status::OK;
 }
 
+std::function<void()> test_hook_between_verifies{}; // NOLINT
+
 static Status read_wp_verify(session* const ti, epoch::epoch_t ce,
                              tid_word& commit_tid) {
     tid_word check{};
@@ -265,6 +267,8 @@ static Status read_wp_verify(session* const ti, epoch::epoch_t ce,
         // compute timestamp
         commit_tid = std::max(check, commit_tid);
     }
+
+    if (test_hook_between_verifies) { test_hook_between_verifies(); }
 
     // wp verify
     // reduce redundat
