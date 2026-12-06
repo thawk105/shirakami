@@ -19,7 +19,7 @@ extern Status search_key(session* ti, Storage storage, std::string_view key,
 
 /**
  * @brief hook for tests. If set, it is called between the two verify steps
- * (read verify and wp verify) of the commit of a short tx. Tests use it to
+ * (wp verify and read verify) of the commit of a short tx. Tests use it to
  * make another tx run at that point. Not set in production.
  */
 extern std::function<void()> test_hook_between_verifies; // NOLINT

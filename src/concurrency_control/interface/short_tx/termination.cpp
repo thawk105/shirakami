@@ -235,9 +235,37 @@ std::function<void()> test_hook_between_verifies{}; // NOLINT
 
 static Status read_wp_verify(session* const ti, epoch::epoch_t ce,
                              tid_word& commit_tid) {
-    tid_word check{};
+    /**
+     * wp verify must precede read verify.
+     * A long tx exposes its writes and after that removes its wp. If the wp
+     * were checked after read verify, a long tx could expose its writes and
+     * remove its wp between the two steps, and this tx would miss both.
+     * Checking the wp first: if the wp is still there, this tx aborts here.
+     * If the wp was already removed, the writes were already exposed, so the
+     * following read verify detects them.
+     */
+    // wp verify
     std::vector<Storage> accessed_st{};
+    for (auto&& itr : ti->get_read_set_for_stx()) {
+        accessed_st.emplace_back(itr.get_storage());
+    }
+    // reduce redundat
+    std::sort(accessed_st.begin(), accessed_st.end());
+    accessed_st.erase(std::unique(accessed_st.begin(), accessed_st.end()),
+                      accessed_st.end());
+    for (auto&& each_st : accessed_st) {
+        if (wp_verify(each_st, ce) != Status::OK) {
+            unlock_write_set(ti);
+            short_tx::abort(ti);
+            ti->set_result(reason_code::CC_OCC_WP_VERIFY);
+            return Status::ERR_CC;
+        }
+    }
+
+    if (test_hook_between_verifies) { test_hook_between_verifies(); }
+
     // read verify
+    tid_word check{};
     for (auto&& itr : ti->get_read_set_for_stx()) {
         auto* rec_ptr = itr.get_rec_ptr();
         check.get_obj() = loadAcquire(rec_ptr->get_tidw_ref().get_obj());
@@ -261,27 +289,8 @@ static Status read_wp_verify(session* const ti, epoch::epoch_t ce,
         }
         // ==============================
 
-        // log accessed storage
-        accessed_st.emplace_back(itr.get_storage());
-
         // compute timestamp
         commit_tid = std::max(check, commit_tid);
-    }
-
-    if (test_hook_between_verifies) { test_hook_between_verifies(); }
-
-    // wp verify
-    // reduce redundat
-    std::sort(accessed_st.begin(), accessed_st.end());
-    accessed_st.erase(std::unique(accessed_st.begin(), accessed_st.end()),
-                      accessed_st.end());
-    for (auto&& each_st : accessed_st) {
-        if (wp_verify(each_st, ce) != Status::OK) {
-            unlock_write_set(ti);
-            short_tx::abort(ti);
-            ti->set_result(reason_code::CC_OCC_WP_VERIFY);
-            return Status::ERR_CC;
-        }
     }
 
     return Status::OK;
